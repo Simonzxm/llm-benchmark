@@ -1,0 +1,55 @@
+{% extends "base.html" %}
+
+{% block content %}
+{% raw %}
+<div id="app" class="row justify-content-center">
+    <div class="col-md-6">
+        <div class="card">
+            <div class="card-header">Register</div>
+            <div class="card-body">
+                <form @submit.prevent="register">
+                    <div class="mb-3">
+                        <label class="form-label">Username</label>
+                        <input type="text" class="form-control" v-model="username" required>
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label">Password</label>
+                        <input type="password" class="form-control" v-model="password" required>
+                    </div>
+                    <button type="submit" class="btn btn-primary">Register</button>
+                    <a href="/login" class="btn btn-link">Login</a>
+                </form>
+                <div v-if="error" class="alert alert-danger mt-3">{{ error }}</div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script>
+    const { createApp } = Vue
+
+    createApp({
+        data() {
+            return {
+                username: '',
+                password: '',
+                error: ''
+            }
+        },
+        methods: {
+            async register() {
+                try {
+                    await axios.post('/users/', {
+                        username: this.username,
+                        password: this.password
+                    });
+                    window.location.href = '/login';
+                } catch (err) {
+                    this.error = err.response.data.detail || 'Registration failed';
+                }
+            }
+        }
+    }).mount('#app')
+</script>
+{% endraw %}
+{% endblock %}

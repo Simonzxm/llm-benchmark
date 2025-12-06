@@ -1,0 +1,256 @@
+{% extends "base.html" %}
+
+{% block content %}
+{% raw %}
+<div id="app">
+    <div v-if="!isAuthenticated" class="text-center mt-5">
+        <h2>Welcome to LLM Benchmark Platform</h2>
+        <p>Please <a href="/login">login</a> to manage providers and benchmark models.</p>
+    </div>
+
+    <div v-else>
+        <div class="row">
+            <!-- Sidebar: Providers & Models -->
+            <div class="col-md-4">
+                <div class="card mb-4">
+                    <div class="card-header d-flex justify-content-between align-items-center">
+                        <span>Providers & Models</span>
+                        <button class="btn btn-sm btn-success" @click="showAddProviderModal">+ Provider</button>
+                    </div>
+                    <div class="card-body p-0">
+                        <ul class="list-group list-group-flush">
+                            <li v-for="provider in providers" :key="provider.id" class="list-group-item">
+                                <div class="d-flex justify-content-between align-items-center">
+                                    <strong>{{ provider.name }}</strong>
+                                    <div>
+                                        <button class="btn btn-sm btn-outline-danger me-1" @click="deleteProvider(provider.id)">Del</button>
+                                        <button class="btn btn-sm btn-outline-primary" @click="showAddModelModal(provider)">+ Model</button>
+                                    </div>
+                                </div>
+                                <small class="text-muted">{{ provider.base_url }}</small>
+                                <ul class="mt-2 list-unstyled">
+                                    <li v-for="model in provider.models" :key="model.id" class="d-flex justify-content-between align-items-center mb-1">
+                                        <div class="form-check">
+                                            <input class="form-check-input" type="checkbox" :value="model.id" v-model="selectedModels">
+                                            <label class="form-check-label">
+                                                {{ model.name }}
+                                            </label>
+                                        </div>
+                                        <button class="btn btn-sm btn-link text-danger p-0 ms-2" @click="deleteModel(model.id)" style="text-decoration: none;">&times;</button>
+                                    </li>
+                                </ul>
+                            </li>
+                        </ul>
+                        <div v-if="providers.length === 0" class="p-3 text-center text-muted">
+                            No providers added yet.
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Main: Chat & Results -->
+            <div class="col-md-8">
+                <div class="card mb-4">
+                    <div class="card-header">Benchmark Chat</div>
+                    <div class="card-body">
+                        <div class="mb-3">
+                            <label class="form-label">Message</label>
+                            <textarea class="form-control" rows="3" v-model="message"></textarea>
+                        </div>
+                        <button class="btn btn-primary" @click="sendMessage" :disabled="loading || selectedModels.length === 0">
+                            <span v-if="loading" class="spinner-border spinner-border-sm" role="status" aria-hidden="true"></span>
+                            Send to {{ selectedModels.length }} Models
+                        </button>
+                    </div>
+                </div>
+
+                <div v-if="results.length > 0">
+                    <h4>Results</h4>
+                    <table class="table table-bordered table-striped">
+                        <thead>
+                            <tr>
+                                <th>Provider</th>
+                                <th>Model</th>
+                                <th>Time (s)</th>
+                                <th>Response</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <tr v-for="res in results" :key="res.provider + res.model">
+                                <td>{{ res.provider }}</td>
+                                <td>{{ res.model }}</td>
+                                <td :class="{'text-success': res.status === 'success', 'text-danger': res.status === 'error'}">
+                                    {{ res.duration }}
+                                </td>
+                                <td>
+                                    <pre style="white-space: pre-wrap; margin-bottom: 0;">{{ res.response }}</pre>
+                                </td>
+                            </tr>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Add Provider Modal -->
+    <div class="modal fade" id="addProviderModal" tabindex="-1">
+        <div class="modal-dialog">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h5 class="modal-title">Add Provider</h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+                </div>
+                <div class="modal-body">
+                    <div class="mb-3">
+                        <label>Name</label>
+                        <input type="text" class="form-control" v-model="newProvider.name">
+                    </div>
+                    <div class="mb-3">
+                        <label>Base URL</label>
+                        <input type="text" class="form-control" v-model="newProvider.base_url" placeholder="https://api.openai.com/v1">
+                    </div>
+                    <div class="mb-3">
+                        <label>API Key</label>
+                        <input type="text" class="form-control" v-model="newProvider.api_key">
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-primary" @click="addProvider">Save</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Add Model Modal -->
+    <div class="modal fade" id="addModelModal" tabindex="-1">
+        <div class="modal-dialog">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h5 class="modal-title">Add Model to {{ activeProvider?.name }}</h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+                </div>
+                <div class="modal-body">
+                    <div class="mb-3">
+                        <label>Model Name</label>
+                        <input type="text" class="form-control" v-model="newModel.name" placeholder="gpt-3.5-turbo">
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-primary" @click="addModel">Save</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+</div>
+
+<script>
+    const { createApp } = Vue
+
+    createApp({
+        data() {
+            return {
+                isAuthenticated: false,
+                providers: [],
+                selectedModels: [],
+                message: '',
+                loading: false,
+                results: [],
+                newProvider: { name: '', base_url: '', api_key: '' },
+                newModel: { name: '' },
+                activeProvider: null,
+                providerModal: null,
+                modelModal: null
+            }
+        },
+        async mounted() {
+            const token = localStorage.getItem('token');
+            if (token) {
+                this.isAuthenticated = true;
+                axios.defaults.headers.common['Authorization'] = `Bearer ${token}`;
+                await this.fetchProviders();
+            }
+            
+            this.providerModal = new bootstrap.Modal(document.getElementById('addProviderModal'));
+            this.modelModal = new bootstrap.Modal(document.getElementById('addModelModal'));
+        },
+        methods: {
+            async fetchProviders() {
+                try {
+                    const res = await axios.get('/providers/');
+                    this.providers = res.data;
+                } catch (err) {
+                    if (err.response && err.response.status === 401) {
+                        localStorage.removeItem('token');
+                        window.location.href = '/login';
+                    }
+                }
+            },
+            showAddProviderModal() {
+                this.newProvider = { name: '', base_url: '', api_key: '' };
+                this.providerModal.show();
+            },
+            async addProvider() {
+                try {
+                    await axios.post('/providers/', this.newProvider);
+                    this.providerModal.hide();
+                    await this.fetchProviders();
+                } catch (err) {
+                    alert('Failed to add provider');
+                }
+            },
+            showAddModelModal(provider) {
+                this.activeProvider = provider;
+                this.newModel = { name: '' };
+                this.modelModal.show();
+            },
+            async addModel() {
+                if (!this.activeProvider) return;
+                try {
+                    await axios.post(`/providers/${this.activeProvider.id}/models/`, this.newModel);
+                    this.modelModal.hide();
+                    await this.fetchProviders();
+                } catch (err) {
+                    alert('Failed to add model');
+                }
+            },
+            async deleteProvider(id) {
+                if (!confirm('Are you sure you want to delete this provider?')) return;
+                try {
+                    await axios.delete(`/providers/${id}`);
+                    await this.fetchProviders();
+                } catch (err) {
+                    alert('Failed to delete provider');
+                }
+            },
+            async deleteModel(id) {
+                if (!confirm('Are you sure you want to delete this model?')) return;
+                try {
+                    await axios.delete(`/models/${id}`);
+                    await this.fetchProviders();
+                } catch (err) {
+                    alert('Failed to delete model');
+                }
+            },
+            async sendMessage() {
+                if (this.selectedModels.length === 0) return;
+                this.loading = true;
+                this.results = [];
+                try {
+                    const res = await axios.post('/chat/', {
+                        message: this.message,
+                        model_ids: this.selectedModels
+                    });
+                    this.results = res.data.sort((a, b) => a.duration - b.duration);
+                } catch (err) {
+                    alert('Error sending message');
+                } finally {
+                    this.loading = false;
+                }
+            }
+        }
+    }).mount('#app')
+</script>
+{% endraw %}
+{% endblock %}
